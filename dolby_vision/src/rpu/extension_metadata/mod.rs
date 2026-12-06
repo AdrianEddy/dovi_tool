@@ -16,6 +16,7 @@ pub use primaries::*;
 pub use cmv29::CmV29DmData;
 pub use cmv40::CmV40DmData;
 
+use crate::utils::read_ue;
 use blocks::ExtMetadataBlock;
 
 #[derive(Debug, Clone)]
@@ -34,6 +35,8 @@ pub trait ExtMetadata {
 pub trait WithExtMetadataBlocks {
     const VERSION: &'static str;
     const ALLOWED_BLOCK_LEVELS: &'static [u8];
+    /// The most blocks the metadata may hold: each allowed level's most, summed.
+    const MAX_ALLOWED_BLOCKS: usize;
 
     fn with_blocks_allocation(num_ext_blocks: u64) -> Self;
 
@@ -111,7 +114,14 @@ impl DmData {
     pub(crate) fn parse<T: WithExtMetadataBlocks + Default>(
         reader: &mut BsIoSliceReader,
     ) -> Result<Option<T>> {
-        let num_ext_blocks = reader.read_ue()?;
+        let num_ext_blocks = read_ue(reader)?;
+        // Before the blocks are allocated: the count is the stream's.
+        ensure!(
+            num_ext_blocks <= T::MAX_ALLOWED_BLOCKS as u64,
+            "num_ext_blocks {num_ext_blocks} is more than the {} blocks {} metadata may hold",
+            T::MAX_ALLOWED_BLOCKS,
+            T::VERSION
+        );
         let mut meta = T::with_blocks_allocation(num_ext_blocks);
 
         meta.set_num_ext_blocks(num_ext_blocks);

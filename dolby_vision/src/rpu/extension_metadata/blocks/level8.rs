@@ -54,6 +54,12 @@ pub struct ExtMetadataBlockLevel8 {
 
 impl ExtMetadataBlockLevel8 {
     pub(crate) fn parse(reader: &mut BsIoSliceReader, length: u64) -> Result<ExtMetadataBlock> {
+        // The lengths `required_bits` knows; the stream states any.
+        ensure!(
+            matches!(length, 10 | 12 | 13 | 19 | 25),
+            "level 8 block length {length} is none of 10, 12, 13, 19 and 25"
+        );
+
         let mut block = Self {
             length,
             target_display_index: reader.read::<8, u8>()?,

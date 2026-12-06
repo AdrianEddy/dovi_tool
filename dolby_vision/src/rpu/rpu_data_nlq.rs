@@ -10,6 +10,7 @@ use serde::Serialize;
 
 use super::rpu_data_header::RpuDataHeader;
 use super::rpu_data_mapping::{DoviNlqMethod, RpuDataMapping};
+use crate::utils::read_ue;
 
 use super::NUM_COMPONENTS;
 
@@ -60,7 +61,7 @@ impl RpuDataNlq {
             data.nlq_offset[cmp] = reader.read_var((header.el_bit_depth_minus8 + 8) as u32)?;
 
             if header.coefficient_data_type == 0 {
-                data.vdr_in_max_int[cmp] = reader.read_ue()?;
+                data.vdr_in_max_int[cmp] = read_ue(reader)?;
             }
 
             data.vdr_in_max[cmp] = reader.read_var(coefficient_log2_denom_length)?;
@@ -71,13 +72,13 @@ impl RpuDataNlq {
                 .is_some_and(|nlq_method_idc| nlq_method_idc == DoviNlqMethod::LinearDeadzone)
             {
                 if header.coefficient_data_type == 0 {
-                    data.linear_deadzone_slope_int[cmp] = reader.read_ue()?;
+                    data.linear_deadzone_slope_int[cmp] = read_ue(reader)?;
                 }
 
                 data.linear_deadzone_slope[cmp] = reader.read_var(coefficient_log2_denom_length)?;
 
                 if header.coefficient_data_type == 0 {
-                    data.linear_deadzone_threshold_int[cmp] = reader.read_ue()?;
+                    data.linear_deadzone_threshold_int[cmp] = read_ue(reader)?;
                 }
 
                 data.linear_deadzone_threshold[cmp] =

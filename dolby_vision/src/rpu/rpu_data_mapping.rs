@@ -7,7 +7,8 @@ use bitvec_helpers::{
 use serde::Serialize;
 use tinyvec::{ArrayVec, array_vec};
 
-use crate::rpu::MMR_MAX_COEFFS;
+use crate::rpu::{MMR_MAX_COEFFS, RESHAPING_MAX_PIECES};
+use crate::utils::{read_se, read_ue};
 
 use super::rpu_data_header::RpuDataHeader;
 use super::rpu_data_nlq::{DoviELType, RpuDataNlq};
@@ -103,9 +104,9 @@ impl RpuDataMapping {
         header: &RpuDataHeader,
     ) -> Result<RpuDataMapping> {
         let mut mapping = RpuDataMapping {
-            vdr_rpu_id: reader.read_ue()?,
-            mapping_color_space: reader.read_ue()?,
-            mapping_chroma_format_idc: reader.read_ue()?,
+            vdr_rpu_id: read_ue(reader)?,
+            mapping_color_space: read_ue(reader)?,
+            mapping_chroma_format_idc: read_ue(reader)?,
             ..Default::default()
         };
 
@@ -114,7 +115,13 @@ impl RpuDataMapping {
         for cmp in 0..NUM_COMPONENTS {
             let curve = &mut mapping.curves[cmp];
 
-            curve.num_pivots_minus2 = reader.read_ue()?;
+            curve.num_pivots_minus2 = read_ue(reader)?;
+            // Before the pivots are allocated: the count is the stream's.
+            ensure!(
+                curve.num_pivots_minus2 < RESHAPING_MAX_PIECES,
+                "num_pivots_minus2 {} states more than {RESHAPING_MAX_PIECES} pieces",
+                curve.num_pivots_minus2
+            );
             let num_pivots = (curve.num_pivots_minus2 + 2) as usize;
 
             curve.pivots = vec![0; num_pivots];
@@ -140,8 +147,8 @@ impl RpuDataMapping {
             mapping.nlq_pred_pivot_value = Some(nlq_pred_pivot_value);
         }
 
-        mapping.num_x_partitions_minus1 = reader.read_ue()?;
-        mapping.num_y_partitions_minus1 = reader.read_ue()?;
+        mapping.num_x_partitions_minus1 = read_ue(reader)?;
+        mapping.num_y_partitions_minus1 = read_ue(reader)?;
 
         // rpu_data_mapping_param
 
@@ -150,7 +157,7 @@ impl RpuDataMapping {
             let num_pieces = (curve.num_pivots_minus2 + 1) as usize;
 
             for _ in 0..num_pieces {
-                let mapping_idc = DoviMappingMethod::try_from(reader.read_ue()?)?;
+                let mapping_idc = DoviMappingMethod::try_from(read_ue(reader)?)?;
                 curve.mapping_idc = mapping_idc;
 
                 // MAPPING_POLYNOMIAL
@@ -227,7 +234,7 @@ impl RpuDataMapping {
                     }
 
                     if poly_order_minus1 == 0 && poly_curve.linear_interp_flag[i] {
-                        unimplemented!("write: Polynomial interpolation: please open an issue");
+                        bail!("write: Polynomial interpolation: please open an issue");
 
                         /*
                         if header.coefficient_data_type == 0 {
@@ -398,7 +405,7 @@ impl DoviPolynomialCurve {
     fn parse(&mut self, reader: &mut BsIoSliceReader, header: &RpuDataHeader) -> Result<()> {
         let coefficient_log2_denom_length = header.coefficient_log2_denom_length;
 
-        let poly_order_minus1 = reader.read_ue()?;
+        let poly_order_minus1 = read_ue(reader)?;
         ensure!(poly_order_minus1 <= 1);
 
         self.poly_order_minus1.push(poly_order_minus1);
@@ -412,7 +419,7 @@ impl DoviPolynomialCurve {
 
         if poly_order_minus1 == 0 && linear_interp_flag {
             // Linear interpolation
-            unimplemented!("parse: Polynomial interpolation: please open an issue");
+            bail!("parse: Polynomial interpolation: please open an issue");
 
             /*if header.coefficient_data_type == 0 {
                 self.pred_linear_interp_value_int[i] = reader.read_ue()?;
@@ -437,7 +444,7 @@ impl DoviPolynomialCurve {
 
             for _j in 0..poly_coef_count {
                 if header.coefficient_data_type == 0 {
-                    poly_coef_int.push(reader.read_se()?);
+                    poly_coef_int.push(read_se(reader)?);
                 }
 
                 poly_coef.push(reader.read_var(coefficient_log2_denom_length)?);
@@ -494,7 +501,7 @@ impl DoviMMRCurve {
         let mmr_orders_count = mmr_order_minus1 as usize + 1;
 
         if header.coefficient_data_type == 0 {
-            self.mmr_constant_int.push(reader.read_se()?);
+            self.mmr_constant_int.push(read_se(reader)?);
         }
         self.mmr_constant
             .push(reader.read_var(coefficient_log2_denom_length)?);
@@ -508,7 +515,7 @@ impl DoviMMRCurve {
 
             for _k in 0..MMR_MAX_COEFFS {
                 if header.coefficient_data_type == 0 {
-                    mmr_coef_int2.push(reader.read_se()?);
+                    mmr_coef_int2.push(read_se(reader)?);
                 }
 
                 mmr_coef2.push(reader.read_var(coefficient_log2_denom_length)?);

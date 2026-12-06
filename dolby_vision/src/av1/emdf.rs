@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use bitvec_helpers::{
     bitstream_io_reader::BsIoSliceReader, bitstream_io_writer::BitstreamIoWriter,
 };
@@ -66,15 +66,20 @@ fn parse_variable_bits<const BITS: u32>(reader: &mut BsIoSliceReader) -> Result<
 
     loop {
         let tmp = reader.read::<BITS, u32>()?;
-        value += tmp;
+        value = value
+            .checked_add(tmp)
+            .context("variable_bits past 32 bits")?;
 
         // read_more flag
         if !reader.read_bit()? {
             break;
         }
 
-        value <<= BITS;
-        value += 1 << BITS;
+        value = value
+            .checked_shl(BITS)
+            .filter(|shifted| shifted >> BITS == value)
+            .and_then(|shifted| shifted.checked_add(1 << BITS))
+            .context("variable_bits past 32 bits")?;
     }
 
     Ok(value)

@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 
 use bitvec_helpers::{
     bitstream_io_reader::BsIoSliceReader, bitstream_io_writer::BitstreamIoWriter,
@@ -25,6 +25,12 @@ impl ReservedExtMetadataBlock {
         ext_block_level: u8,
         reader: &mut BsIoSliceReader,
     ) -> Result<ExtMetadataBlock> {
+        // Before the data is allocated: the length is the stream's.
+        ensure!(
+            ext_block_length <= reader.available()? / 8,
+            "reserved block length {ext_block_length} is past the data left"
+        );
+
         let mut data = vec![0; ext_block_length as usize];
         reader.read_bytes(&mut data)?;
 

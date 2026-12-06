@@ -1,3 +1,16 @@
+## Unreleased
+
+- The RPU parse refuses, with an error, what crafted bytes made it abort or panic on:
+  - a reshaping curve of more than 8 pieces (`num_pivots_minus2` above 7), before its pivots are allocated;
+  - more extension metadata blocks than the CM version's levels allow at most (13 for CM v2.9 and for CM v4.0),
+    before they are allocated. `WithExtMetadataBlocks` gains `MAX_ALLOWED_BLOCKS`;
+  - a polynomial piece with `linear_interp_flag` set (it hit `unimplemented!`, as writing one still did);
+  - a level 8, 9 or 10 block of a length outside its set (it reached `unreachable!`);
+  - an Exp-Golomb code of 64 or more leading zero bits, whose value no `u64` holds (`bitvec_helpers`' `read_ue`
+    overflows on one of 64), and `se(v)` reads every admitted code exactly (no float rounding past 2^53);
+  - an AV1 EMDF payload size past the bytes left or past 32 bits, before it is allocated;
+  - a reserved block longer than the bytes left, before it is allocated.
+
 ## 3.4.0
 
 - `ReservedExtMetadataBlock.data` was replaced by a regular `Vec`.

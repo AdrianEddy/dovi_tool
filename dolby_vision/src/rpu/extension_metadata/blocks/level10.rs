@@ -40,6 +40,12 @@ pub struct ExtMetadataBlockLevel10 {
 
 impl ExtMetadataBlockLevel10 {
     pub(crate) fn parse(reader: &mut BsIoSliceReader, length: u64) -> Result<ExtMetadataBlock> {
+        // The lengths `required_bits` knows; the stream states any.
+        ensure!(
+            matches!(length, 5 | 21),
+            "level 10 block length {length} is neither 5 nor 21"
+        );
+
         let mut block = Self {
             length,
             target_display_index: reader.read::<8, u8>()?,

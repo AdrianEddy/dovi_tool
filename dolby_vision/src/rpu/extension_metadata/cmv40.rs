@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::WithExtMetadataBlocks;
 use crate::rpu::extension_metadata::blocks::*;
+use crate::utils::read_ue;
 
 #[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
@@ -17,6 +18,8 @@ pub struct CmV40DmData {
 impl WithExtMetadataBlocks for CmV40DmData {
     const VERSION: &'static str = "CM v4.0";
     const ALLOWED_BLOCK_LEVELS: &'static [u8] = &[3, 8, 9, 10, 11, 254];
+    /// One L3, five L8, one L9, four L10, one L11 and one L254 ([`CmV40DmData::validate`]).
+    const MAX_ALLOWED_BLOCKS: usize = 13;
 
     fn with_blocks_allocation(num_ext_blocks: u64) -> Self {
         Self {
@@ -42,7 +45,7 @@ impl WithExtMetadataBlocks for CmV40DmData {
     }
 
     fn parse_block(&mut self, reader: &mut BsIoSliceReader) -> Result<()> {
-        let ext_block_length = reader.read_ue()?;
+        let ext_block_length = read_ue(reader)?;
         let ext_block_level: u8 = reader.read::<8, u8>()?;
 
         let ext_metadata_block = match ext_block_level {

@@ -1,3 +1,5 @@
+use anyhow::{Result, ensure};
+use bitvec_helpers::bitstream_io_reader::BsIoSliceReader;
 #[cfg(feature = "serde")]
 use {
     bitvec::prelude::*,
@@ -60,6 +62,42 @@ pub fn clear_start_code_emulation_prevention_3_byte(data: &[u8]) -> Vec<u8> {
     } else {
         data.to_owned()
     }
+}
+
+/// Reads an unsigned Exp-Golomb code, `ue(v)`.
+///
+/// A code of 64 or more leading zero bits states a value no `u64` holds (2^64 - 1 or more), so it
+/// is refused. `BsIoSliceReader::read_ue` reads one of exactly 64 as `1 << 64`, which overflows (a
+/// panic in a build with overflow checks, a wrong value without).
+pub(crate) fn read_ue(reader: &mut BsIoSliceReader) -> Result<u64> {
+    let mut leading_zero_bits = 0u32;
+    while !reader.read_bit()? {
+        leading_zero_bits += 1;
+        ensure!(
+            leading_zero_bits < 64,
+            "ue(v) with 64 or more leading zero bits states a value past 64 bits"
+        );
+    }
+
+    if leading_zero_bits == 0 {
+        return Ok(0);
+    }
+
+    // At most 63 leading zero bits: 2^63 - 1 plus a 63-bit suffix fits.
+    let suffix: u64 = reader.read_var(leading_zero_bits)?;
+    Ok((1u64 << leading_zero_bits) - 1 + suffix)
+}
+
+/// Reads a signed Exp-Golomb code, `se(v)`: code `k` is `(-1)^(k + 1) * ceil(k / 2)`.
+///
+/// In integers throughout: every code [`read_ue`] admits (2^64 - 2 at most) maps into `i64`, where
+/// `BsIoSliceReader::read_se`'s float division rounds codes past 2^53 and, for the largest,
+/// negates `i64::MIN`.
+pub(crate) fn read_se(reader: &mut BsIoSliceReader) -> Result<i64> {
+    let code = read_ue(reader)?;
+    let magnitude = code.div_ceil(2) as i64;
+
+    Ok(if code % 2 == 1 { magnitude } else { -magnitude })
 }
 
 /// Escapes the vec to annexb to avoid emulating a start code by accident

@@ -16,6 +16,7 @@ use super::profiles::profile84::Profile84;
 
 use super::extension_metadata::WithExtMetadataBlocks;
 use super::rpu_data_header::RpuDataHeader;
+use crate::utils::read_ue;
 
 // 16 bits min for required level 254 + CRC32 + 0x80
 const DM_DATA_PAYLOAD2_MIN_BITS: u64 = 56;
@@ -85,9 +86,9 @@ pub(crate) fn vdr_dm_data_payload(
         VdrDmData {
             compressed: true,
 
-            affected_dm_metadata_id: reader.read_ue()?,
-            current_dm_metadata_id: reader.read_ue()?,
-            scene_refresh_flag: reader.read_ue()?,
+            affected_dm_metadata_id: read_ue(reader)?,
+            current_dm_metadata_id: read_ue(reader)?,
+            scene_refresh_flag: read_ue(reader)?,
             ..Default::default()
         }
     } else {
@@ -113,9 +114,9 @@ pub(crate) fn vdr_dm_data_payload(
 impl VdrDmData {
     pub(crate) fn parse(reader: &mut BsIoSliceReader) -> Result<VdrDmData> {
         let data = VdrDmData {
-            affected_dm_metadata_id: reader.read_ue()?,
-            current_dm_metadata_id: reader.read_ue()?,
-            scene_refresh_flag: reader.read_ue()?,
+            affected_dm_metadata_id: read_ue(reader)?,
+            current_dm_metadata_id: read_ue(reader)?,
+            scene_refresh_flag: read_ue(reader)?,
 
             ycc_to_rgb_coef0: reader.read::<16, i16>()?,
             ycc_to_rgb_coef1: reader.read::<16, i16>()?,

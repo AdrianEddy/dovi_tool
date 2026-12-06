@@ -6,6 +6,8 @@ use bitvec_helpers::{
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
+use crate::utils::read_ue;
+
 #[derive(Default, Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct RpuDataHeader {
@@ -79,16 +81,16 @@ impl RpuDataHeader {
             header.coefficient_data_type = reader.read::<2, u8>()?;
 
             if header.coefficient_data_type == 0 {
-                header.coefficient_log2_denom = reader.read_ue()?;
+                header.coefficient_log2_denom = read_ue(reader)?;
             }
 
             header.vdr_rpu_normalized_idc = reader.read::<2, u8>()?;
             header.bl_video_full_range_flag = reader.read_bit()?;
 
             if header.rpu_format & 0x700 == 0 {
-                header.bl_bit_depth_minus8 = reader.read_ue()?;
+                header.bl_bit_depth_minus8 = read_ue(reader)?;
 
-                let el_bit_depth_minus8 = reader.read_ue()?;
+                let el_bit_depth_minus8 = read_ue(reader)?;
                 // 8 lowest bits
                 header.el_bit_depth_minus8 = el_bit_depth_minus8 & 0xFF;
 
@@ -98,7 +100,7 @@ impl RpuDataHeader {
                 header.ext_mapping_idc_0_4 = ext_mapping_idc & 0x1F;
                 header.ext_mapping_idc_5_7 = ext_mapping_idc >> 5;
 
-                header.vdr_bit_depth_minus8 = reader.read_ue()?;
+                header.vdr_bit_depth_minus8 = read_ue(reader)?;
                 header.spatial_resampling_filter_flag = reader.read_bit()?;
                 header.reserved_zero_3bits = reader.read::<3, u8>()?;
                 header.el_spatial_resampling_filter_flag = reader.read_bit()?;
@@ -121,7 +123,7 @@ impl RpuDataHeader {
 
         header.use_prev_vdr_rpu_flag = reader.read_bit()?;
         if header.use_prev_vdr_rpu_flag {
-            header.prev_vdr_rpu_id = reader.read_ue()?;
+            header.prev_vdr_rpu_id = read_ue(reader)?;
         }
 
         Ok(header)
