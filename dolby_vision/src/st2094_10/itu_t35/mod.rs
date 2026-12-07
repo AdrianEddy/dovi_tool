@@ -56,6 +56,11 @@ impl ST2094_10ItuT35 {
     }
 
     pub fn validated_trimmed_data(data: &[u8]) -> Result<&[u8]> {
+        ensure!(
+            data.len() >= 7,
+            "St2094-10 T-T35 SEI of {} bytes is shorter than its 7 start bytes",
+            data.len()
+        );
         let trimmed_data = match &data[..7] {
             [0x4E, 0x01, 0x04, _, 0xB5, 0x00, 0x31] => &data[4..],
             [0xB5, 0x00, 0x31, 0x47, 0x41, 0x39, 0x34] => data,

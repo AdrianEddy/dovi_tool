@@ -10,6 +10,10 @@
     overflows on one of 64), and `se(v)` reads every admitted code exactly (no float rounding past 2^53);
   - an AV1 EMDF payload size past the bytes left or past 32 bits, before it is allocated;
   - a reserved block longer than the bytes left, before it is allocated.
+- The ST 2094-10 ITU-T T.35 parse refuses the same: data shorter than its 7 start bytes (it panicked slicing them), a
+  `num_pivots_minus2` past 7 and a `poly_order_minus1` past 1 before they size an allocation, a
+  `coefficient_log2_denom` past 23 and a bit depth past 16 before they size a read, and its Exp-Golomb codes are read
+  as the RPU's are.
 
 ## 3.4.0
 

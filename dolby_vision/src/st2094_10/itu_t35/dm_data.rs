@@ -2,6 +2,7 @@ use anyhow::Result;
 use bitvec_helpers::bitstream_io_reader::BsIoSliceReader;
 
 use crate::rpu::extension_metadata::{CmV29DmData, DmData};
+use crate::utils::read_ue;
 
 use super::UserDataTypeStruct;
 
@@ -16,8 +17,8 @@ pub struct ST2094_10DmData {
 impl ST2094_10DmData {
     pub(crate) fn parse(reader: &mut BsIoSliceReader) -> Result<UserDataTypeStruct> {
         let mut meta = ST2094_10DmData {
-            app_identifier: reader.read_ue()?,
-            app_version: reader.read_ue()?,
+            app_identifier: read_ue(reader)?,
+            app_version: read_ue(reader)?,
             metadata_refresh_flag: reader.read_bit()?,
             ..Default::default()
         };
