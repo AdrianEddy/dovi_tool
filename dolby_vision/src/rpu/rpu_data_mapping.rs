@@ -8,7 +8,7 @@ use serde::Serialize;
 use tinyvec::{ArrayVec, array_vec};
 
 use crate::rpu::{MMR_MAX_COEFFS, RESHAPING_MAX_PIECES};
-use crate::utils::{read_se, read_ue};
+use crate::utils::{read_se, read_ue, write_se};
 
 use super::rpu_data_header::RpuDataHeader;
 use super::rpu_data_nlq::{DoviELType, RpuDataNlq};
@@ -158,6 +158,17 @@ impl RpuDataMapping {
 
             for _ in 0..num_pieces {
                 let mapping_idc = DoviMappingMethod::try_from(read_ue(reader)?)?;
+                // The syntax states each piece's method; a curve holds one for all its pieces
+                // (`mapping_idc`, and that method's piece vectors alone), so a component whose
+                // pieces change method is refused: its pieces went to two half-filled curves,
+                // which the writer indexed past.
+                ensure!(
+                    curve.mapping_idc == DoviMappingMethod::Invalid
+                        || curve.mapping_idc == mapping_idc,
+                    "component {cmp}: its pieces mix mapping methods ({:?} and {:?})",
+                    curve.mapping_idc,
+                    mapping_idc
+                );
                 curve.mapping_idc = mapping_idc;
 
                 // MAPPING_POLYNOMIAL
@@ -267,7 +278,7 @@ impl RpuDataMapping {
 
                         for j in 0..=poly_coef_count {
                             if header.coefficient_data_type == 0 {
-                                writer.write_se(poly_curve.poly_coef_int[i][j])?;
+                                write_se(writer, poly_curve.poly_coef_int[i][j])?;
                             }
 
                             writer.write_var(
@@ -281,7 +292,7 @@ impl RpuDataMapping {
                     writer.write::<2, u8>(mmr_curve.mmr_order_minus1[i])?;
 
                     if header.coefficient_data_type == 0 {
-                        writer.write_se(mmr_curve.mmr_constant_int[i])?;
+                        write_se(writer, mmr_curve.mmr_constant_int[i])?;
                     }
 
                     writer.write_var(coefficient_log2_denom_length, mmr_curve.mmr_constant[i])?;
@@ -289,7 +300,7 @@ impl RpuDataMapping {
                     for j in 0..mmr_curve.mmr_order_minus1[i] as usize + 1 {
                         for k in 0..MMR_MAX_COEFFS {
                             if header.coefficient_data_type == 0 {
-                                writer.write_se(mmr_curve.mmr_coef_int[i][j][k])?;
+                                write_se(writer, mmr_curve.mmr_coef_int[i][j][k])?;
                             }
 
                             writer.write_var(

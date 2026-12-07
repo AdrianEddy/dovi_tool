@@ -1,5 +1,7 @@
-use anyhow::{Result, ensure};
-use bitvec_helpers::bitstream_io_reader::BsIoSliceReader;
+use anyhow::{Context, Result, ensure};
+use bitvec_helpers::{
+    bitstream_io_reader::BsIoSliceReader, bitstream_io_writer::BitstreamIoWriter,
+};
 #[cfg(feature = "serde")]
 use {
     bitvec::prelude::*,
@@ -98,6 +100,23 @@ pub(crate) fn read_se(reader: &mut BsIoSliceReader) -> Result<i64> {
     let magnitude = code.div_ceil(2) as i64;
 
     Ok(if code % 2 == 1 { magnitude } else { -magnitude })
+}
+
+/// Writes a signed Exp-Golomb code, `se(v)`: `v` is code `2v - 1` when positive, `-2v` otherwise.
+///
+/// In `u64`: every value [`read_se`] reads (a magnitude of 2^63 - 1 at most) is written back,
+/// where `BitstreamIoWriter::write_se` doubles `v` in `i64`, which overflows for a magnitude of
+/// 2^62 or more (a panic in a build with overflow checks). `i64::MIN`, whose code is 2^64, past what
+/// [`read_ue`] admits, is refused.
+pub(crate) fn write_se(writer: &mut BitstreamIoWriter, v: i64) -> Result<()> {
+    let code = v
+        .unsigned_abs()
+        .checked_mul(2)
+        .context("se(v) of i64::MIN has a code past 64 bits")?
+        - u64::from(v > 0);
+    writer.write_ue(code)?;
+
+    Ok(())
 }
 
 /// Escapes the vec to annexb to avoid emulating a start code by accident

@@ -59,3 +59,6 @@ impl ExtMetadataBlockInfo for ReservedExtMetadataBlock {
         self.ext_block_length * 8
     }
 }
+
+#[cfg(test)]
+mod tests;

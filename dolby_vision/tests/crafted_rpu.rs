@@ -100,6 +100,18 @@ impl Rpu {
             .u(23, 0)
     }
 
+    /// A first-order MMR piece: a zero constant and zero coefficients.
+    fn mmr_piece(&mut self) -> &mut Self {
+        self.ue(1) // mapping_idc: MMR
+            .u(2, 0) // mmr_order_minus1
+            .se(0) // mmr_constant_int
+            .u(23, 0); // mmr_constant
+        for _ in 0..7 {
+            self.se(0).u(23, 0); // mmr_coef_int, mmr_coef
+        }
+        self
+    }
+
     /// Compressed DM metadata's three ids and CM v2.9's `num_ext_blocks`, aligned.
     fn compressed_dm(&mut self, cmv29_blocks: u64) -> &mut Self {
         self.ue(0).ue(0).ue(0).ue(cmv29_blocks).align()
@@ -279,12 +291,24 @@ fn an_exp_golomb_code_past_64_bits_is_refused() {
     assert!(e.contains("64 or more leading zero bits"), "{e}");
 }
 
-/// The largest `se(v)` codes read exactly: bitvec_helpers' float division read `2^64 - 2` by
-/// negating `i64::MIN` (a panic with overflow checks) and `2^64 - 3` as `i64::MIN`.
+/// The largest `se(v)` codes read exactly and are written back: bitvec_helpers' float division read
+/// `2^64 - 2` by negating `i64::MIN` (a panic with overflow checks) and `2^64 - 3` as `i64::MIN`,
+/// and its `write_se` doubles in `i64`, which overflowed for a magnitude of 2^62 or more.
 #[test]
 fn the_largest_signed_exp_golomb_codes_read_exactly() {
-    for value in [-i64::MAX, i64::MAX, -(1 << 53) - 1, (1 << 53) + 1] {
-        let rpu = DoviRpu::parse_unspec62_nalu(&minimal([1, 1, 1], value, 1)).expect("parses");
+    for value in [
+        -i64::MAX,
+        i64::MAX,
+        -(1 << 62),
+        1 << 62,
+        -(1 << 53) - 1,
+        (1 << 53) + 1,
+    ] {
+        let nalu = minimal([1, 1, 1], value, 1);
+        let rpu = DoviRpu::parse_unspec62_nalu(&nalu).expect("parses");
+        // The NAL unit's header, then the bytes the RPU was read from.
+        let written = rpu.write_hevc_unspec62_nalu().expect("writes");
+        assert_eq!(written[2..], nalu[..], "{value}: written back");
         let mapping = rpu.rpu_data_mapping.expect("a mapping");
         let poly = mapping.curves[0]
             .polynomial
@@ -292,6 +316,34 @@ fn the_largest_signed_exp_golomb_codes_read_exactly() {
             .expect("a polynomial curve");
         assert_eq!(poly.poly_coef_int[0][0], value);
     }
+}
+
+/// The syntax states each piece's mapping method; a curve holds one for all its pieces. A component
+/// whose pieces changed method parsed into two half-filled curves, which the writer indexed past (a
+/// panic in every build, reached by any rewrite of such an RPU): it is refused, in either order.
+/// Pieces of one method parse and are written back.
+#[test]
+fn a_curve_whose_pieces_mix_mapping_methods_is_refused() {
+    for polynomial_first in [true, false] {
+        let mut rpu = Rpu::default();
+        rpu.header(false, false, false).mapping_curves([2, 1, 1]);
+        if polynomial_first {
+            rpu.linear_piece(0, 1).mmr_piece();
+        } else {
+            rpu.mmr_piece().linear_piece(0, 1);
+        }
+        rpu.linear_piece(0, 1).linear_piece(0, 1);
+        let e = refusal(&rpu.nalu());
+        assert!(
+            e.contains("component 0: its pieces mix mapping methods"),
+            "{polynomial_first}: {e}"
+        );
+    }
+
+    let nalu = minimal([2, 1, 1], 0, 1);
+    let rpu = DoviRpu::parse_unspec62_nalu(&nalu).expect("two polynomial pieces");
+    let written = rpu.write_hevc_unspec62_nalu().expect("writes");
+    assert_eq!(written[2..], nalu[..], "written back");
 }
 
 /// An AV1 T.35 payload whose EMDF container states a payload past the bytes left sized
@@ -316,19 +368,22 @@ fn an_av1_emdf_payload_past_the_data_left_is_refused_before_it_is_allocated() {
         "{e}"
     );
 
-    // A size whose groups shift past 32 bits.
-    let mut obu = Rpu::default();
-    obu.u(16, 0x3B).u(32, 0x800).u(27, 0x01BE_6841);
-    for _ in 0..5 {
-        obu.u(8, 0xFF).u(1, 1);
+    // A size whose groups shift past 32 bits, and one whose shift fits but whose `1 << 8` added
+    // after it does not (0xFFFFFF shifts to 0xFFFFFF00).
+    for groups in [&[0xFF; 5][..], &[0xFE, 0xFE, 0xFF]] {
+        let mut obu = Rpu::default();
+        obu.u(16, 0x3B).u(32, 0x800).u(27, 0x01BE_6841);
+        for &group in groups {
+            obu.u(8, group).u(1, 1);
+        }
+        obu.u(8, 0).u(1, 0).align();
+        let mut bytes = vec![0xB5];
+        bytes.extend(obu.bytes());
+        bytes.resize(40, 0);
+        let e = format!(
+            "{:#}",
+            DoviRpu::parse_itu_t35_dovi_metadata_obu(&bytes).expect_err("refused")
+        );
+        assert!(e.contains("variable_bits past 32 bits"), "{groups:x?}: {e}");
     }
-    obu.u(8, 0).u(1, 0).align();
-    let mut bytes = vec![0xB5];
-    bytes.extend(obu.bytes());
-    bytes.resize(40, 0);
-    let e = format!(
-        "{:#}",
-        DoviRpu::parse_itu_t35_dovi_metadata_obu(&bytes).expect_err("refused")
-    );
-    assert!(e.contains("variable_bits past 32 bits"), "{e}");
 }
