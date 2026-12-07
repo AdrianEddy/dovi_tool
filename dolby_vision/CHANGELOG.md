@@ -15,6 +15,10 @@
     hold: its pieces went to two half-filled curves, which the writer indexed past (a panic in every build).
 - The writer writes every `se(v)` the parse reads: `bitvec_helpers`' `write_se` doubles in `i64`, which overflows for
   a magnitude of 2^62 or more (a panic with overflow checks).
+- The writer puts the data the parse keeps ahead of the CRC32 (`DoviRpu::remaining`) after the payload's
+  `rpu_alignment_zero_bit`s, where the parse reads it, not straight after the payload: for a payload that ends off the
+  byte grid, an unmodified RPU failed its CRC32 check and a rewritten one (`set_active_area_offsets`, say) no longer
+  parsed (`rpu_alignment_zero_bit != 0`).
 - The ST 2094-10 ITU-T T.35 parse refuses the same: data shorter than its 7 start bytes (it panicked slicing them), a
   `num_pivots_minus2` past 7 and a `poly_order_minus1` past 1 before they size an allocation, a
   `coefficient_log2_denom` past 23 and a bit depth past 16 before they size a read, and its Exp-Golomb codes are read

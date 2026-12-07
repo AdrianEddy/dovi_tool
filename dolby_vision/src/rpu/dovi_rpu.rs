@@ -282,13 +282,18 @@ impl DoviRpu {
             }
         }
 
+        // rpu_alignment_zero_bit: the parse reads the data it keeps ahead of the CRC32
+        // (`remaining`) from the byte boundary after the payload, so it is written there
+        writer.byte_align()?;
+
         if let Some(remaining) = &self.remaining {
             for b in remaining.iter().by_vals() {
                 writer.write_bit(b)?;
             }
-        }
 
-        writer.byte_align()?;
+            // Whole bytes as the parse reads them; a value of another length is padded
+            writer.byte_align()?;
+        }
 
         let computed_crc32 = compute_crc32(
             writer

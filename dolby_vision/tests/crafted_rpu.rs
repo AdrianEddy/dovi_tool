@@ -7,6 +7,7 @@
 
 use crc::{CRC_32_MPEG_2, Crc};
 use dolby_vision::rpu::dovi_rpu::DoviRpu;
+use dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock;
 use dolby_vision::utils::add_start_code_emulation_prevention_3_byte;
 
 /// An RPU's bits, most significant first.
@@ -344,6 +345,71 @@ fn a_curve_whose_pieces_mix_mapping_methods_is_refused() {
     let rpu = DoviRpu::parse_unspec62_nalu(&nalu).expect("two polynomial pieces");
     let written = rpu.write_hevc_unspec62_nalu().expect("writes");
     assert_eq!(written[2..], nalu[..], "written back");
+}
+
+/// The parse keeps the data between the payload's `rpu_alignment_zero_bit`s and the CRC32
+/// (`remaining`); the writer wrote it straight after the payload, ahead of those bits. For a
+/// payload that ends off the byte grid (a CM v4.0 block list's does unless its last block lands
+/// on it), an unmodified RPU then failed its own CRC32 check, and a rewritten one (a level 5 block
+/// set, as a scaled or padded picture's RPU is) went out with the data shifted into the alignment
+/// bits: it no longer parsed (`rpu_alignment_zero_bit != 0`). oxivideo's fuzz target found it: a
+/// profile 7 RPU (`assets/tests/data_before_crc32.bin`) with zero bytes inserted ahead of its
+/// 0x80, so that its CRC32 field reads 0, the CRC32 of the bytes before it, its own CRC32 among
+/// them. Here a profile 8 RPU of compressed DM metadata, an empty CM v2.9 block list and CM v4.0's
+/// level 254 block, then three bytes ahead of its CRC32: written back to the bytes it was read
+/// from, and rewritten with a level 5 block to an RPU that parses to the same data and that block.
+#[test]
+fn the_data_ahead_of_the_crc32_is_written_after_the_payload_s_alignment() {
+    let extra = [0xC0u8, 0xFF, 0xEE];
+    let mut rpu = Rpu::default();
+    rpu.header(true, true, false).mapping_curves([1, 1, 1]);
+    for _ in 0..3 {
+        rpu.linear_piece(0, 1);
+    }
+    // CM v4.0: one level 254 block (`dm_mode` 0, `dm_version_index` 2), whose 27 bits end the
+    // payload 3 bits past a byte.
+    rpu.compressed_dm(0)
+        .ue(1)
+        .align()
+        .ue(2)
+        .u(8, 254)
+        .u(8, 0)
+        .u(8, 2);
+    assert_eq!(rpu.bits.len() % 8, 3, "the payload ends off the byte grid");
+    rpu.align();
+    for byte in extra {
+        rpu.u(8, u64::from(byte));
+    }
+    let nalu = rpu.nalu();
+
+    let remaining = |rpu: &DoviRpu| -> Vec<u8> {
+        let bits = rpu.remaining.as_ref().expect("data ahead of the CRC32");
+        assert_eq!(bits.len() % 8, 0, "whole bytes");
+        bits.as_raw_slice().to_vec()
+    };
+    let parsed = DoviRpu::parse_unspec62_nalu(&nalu).expect("parses");
+    assert_eq!(remaining(&parsed), extra);
+    let written = parsed
+        .write_hevc_unspec62_nalu()
+        .expect("writes unmodified");
+    assert_eq!(written[2..], nalu[..], "written back");
+
+    let mut placed = parsed;
+    placed
+        .set_active_area_offsets(0, 0, 180, 180)
+        .expect("a level 5 block");
+    let written = placed.write_hevc_unspec62_nalu().expect("writes modified");
+    let again = DoviRpu::parse_unspec62_nalu(&written[2..]).expect("the rewritten RPU parses");
+    assert_eq!(remaining(&again), extra, "its data kept ahead of the CRC32");
+    let dm = again.vdr_dm_data.as_ref().expect("DM metadata");
+    match dm.get_block(5) {
+        Some(ExtMetadataBlock::Level5(l5)) => assert_eq!(l5.get_offsets(), (0, 0, 180, 180)),
+        other => panic!("no level 5 block: {other:?}"),
+    }
+    assert!(
+        matches!(dm.get_block(254), Some(ExtMetadataBlock::Level254(_))),
+        "its CM v4.0 block kept"
+    );
 }
 
 /// An AV1 T.35 payload whose EMDF container states a payload past the bytes left sized
